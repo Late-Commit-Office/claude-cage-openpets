@@ -1,0 +1,134 @@
+# openpets-notify
+
+A Cage plugin that lets Claude show progress bubbles and animations on the
+[OpenPets](https://github.com/alterhq/openpets) desktop pet. It comes with
+optional Claude Code hooks, so the pet shows what Claude is doing without
+Claude having to call anything.
+
+macOS only, because OpenPets runs only on macOS.
+
+## What you get
+
+**Plugin tools** (`openpets-notify/`)
+
+| Tool | What it does |
+|---|---|
+| `pet_notify` | Show or update a status bubble (`running`, `review`, `done`, `failed`, `waiting`, `message`). Reuse the returned `thread_id` to update the same bubble. Optional link button and `ttl_seconds`. |
+| `pet_clear` | Remove a bubble by `thread_id`. |
+| `pet_animate` | Play an animation once or in a loop: `idle`, `running`, `running-right`, `running-left`, `waving`, `jumping`, `failed`, `waiting`, `review`. |
+| `pet_stop_animation` | End the current animation. |
+| `pet_ping` | Check that the pet is running. |
+
+**Pet hooks** (`hooks/`, optional)
+
+| Claude is… | The pet… |
+|---|---|
+| thinking | loops `review` |
+| using tools | loops `running` |
+| waiting for you (a question, an AskUserQuestion prompt, or a terminal permission prompt) | waves, then loops `waiting`, and shows a bubble |
+| done | jumps; shows a "Done" bubble if the task took 30 s or more |
+| stopped after a failed step | plays `failed` and shows a bubble |
+
+Bubbles only appear when you need to look. If you drag the pet somewhere else,
+it goes back to its animation at the next tool call.
+
+## Setting it up
+
+You need:
+
+- a Mac with [OpenPets](https://github.com/alterhq/openpets) installed and
+  running. The plugin finds the CLI at `~/.local/bin/openpets` or inside
+  `/Applications/OpenPets.app`. Otherwise, set the path in the plugin's
+  "OpenPets CLI path" setting.
+- Cage, with Claude Code running inside it.
+
+Clone this repo inside Cage, start Claude Code in the repo folder, and paste:
+
+> Set up the openpets-notify plugin from this repo in my Cage environment:
+> 1. Check on my Mac (with run_command) that the OpenPets CLI exists at
+>    `~/.local/bin/openpets` or in `/Applications/OpenPets.app`.
+> 2. Copy `openpets-notify/` into my plugin drafts folder
+>    (`~/.local/share/plugin-drafts/openpets-notify/`), then validate it and
+>    submit it as a draft.
+> 3. Once I've enabled it, call `pet_ping`, then show one test bubble with
+>    `ttl_seconds` and clear it.
+> 4. Install the pet hooks: copy `hooks/pet-signal.py` to `~/.claude/hooks/`
+>    and merge `hooks/settings-snippet.json` into `~/.claude/settings.json`,
+>    keeping any hooks I already have. Then tell me to restart the session.
+
+Leave out step 4 if you only want the tools.
+
+After step 4, restart Claude Code (or resume with `claude --resume`) so it
+loads the new hooks. You can check them with the `/hooks` command.
+
+## Troubleshooting
+
+- **`pet_ping` fails:** make sure the OpenPets app is open. If the CLI is
+  somewhere unusual, set "OpenPets CLI path" in the plugin settings.
+- **The pet doesn't react to Claude:** run `/hooks` and check that
+  `pet-signal.py` is listed for all six events, then restart the session. The
+  hook writes errors to stderr and never blocks Claude.
+- **Two Claude sessions at once:** both drive the same pet, so the most recent
+  event wins.
+
+## Development
+
+```
+openpets-notify/   the plugin (copied into the Cage drafts folder)
+  extension.json   manifest
+  server.py        MCP server: Python 3 standard library, JSON-RPC over stdio
+  icon.svg
+hooks/
+  pet-signal.py          Claude Code hook script
+  settings-snippet.json  hook entries for ~/.claude/settings.json
+tests/             unit tests (not shipped with the plugin)
+docs/
+  standalone-pet-plan.md  plan for a pet that runs inside Cage without OpenPets
+```
+
+Run the tests:
+
+```
+python3 -m unittest discover -s tests -v
+```
+
+They point `OPENPETS_CLI` at a fake CLI, so they never touch your real pet.
+
+How the plugin is built:
+
+- It runs on the Mac (host side), because the OpenPets socket is there.
+- It calls the `openpets` CLI and needs the `commands` permission. The OpenPets
+  HTTP MCP endpoint was ruled out because it needs session and SSE handling.
+  The raw Unix socket was ruled out because its format isn't documented.
+- Settings `cli-path` and `socket-path` are passed as `OPENPETS_CLI` and
+  `OPENPETS_SOCKET`.
+
+To release a new version:
+
+1. Bump the version in both `openpets-notify/extension.json` and `VERSION` in
+   `server.py`.
+2. Run the tests.
+3. Copy the folder into the drafts folder, validate it, and submit it as a draft.
+
+### OpenPets CLI reference
+
+These were checked against a real install:
+
+- `openpets notify --title T --status S [--text X] [--thread UUID] [--url U --button B] [--ttl S]`
+  prints the thread UUID. Without `--thread` it makes a new one. It accepts any
+  `--status` value, so the plugin checks the status itself.
+- `openpets clear --thread UUID`
+- `openpets animate NAME [--loop|--once] [--ttl S]`, `openpets stop-animation`
+- `openpets ping` prints `pong`.
+- There is no "clear all" command.
+
+### Publishing
+
+A PR to [Lee-xeo/cage-plugins](https://github.com/Lee-xeo/cage-plugins) is
+optional, since the plugin is macOS only. A PR would need:
+
+- `i18n.json` with the description (and display name) in all 15 UI languages;
+- a `plugin.json` manifest (`kind: "host"`, `platforms: ["darwin"]`) instead
+  of `extension.json`;
+- a check of whether macOS-only host plugins go in `plugins/` or
+  `targets/darwin-*/`.
