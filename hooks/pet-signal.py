@@ -205,11 +205,16 @@ def last_reply(payload):
 
 
 def closing_question(text):
+    """The last question in the reply's last paragraph, or None.
+
+    A sentence ends at '.', '!' or '?' only when whitespace follows it, so dots
+    in file names (README.md) and '?' in URLs don't split or end sentences."""
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", (text or "").strip()) if p.strip()]
     if not paragraphs:
         return None
-    sentences = re.findall(r"[^.!?\n]*\?", paragraphs[-1])
-    return sentences[-1].strip() if sentences else None
+    sentences = re.split(r"(?<=[.!?])\s+|\n", paragraphs[-1])
+    questions = [s.strip() for s in sentences if re.search(r"\?[\"')\]`*_]*$", s.strip())]
+    return questions[-1] if questions else None
 
 
 # ---------- event handlers ----------
