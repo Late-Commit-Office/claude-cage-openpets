@@ -25,7 +25,7 @@ macOS only, because OpenPets runs only on macOS.
 |---|---|
 | thinking | loops `review` |
 | using tools | loops `running` |
-| waiting for you (a question, an AskUserQuestion prompt, or a terminal permission prompt) | waves, then loops `waiting`, and shows a bubble |
+| waiting for you (a question at the end of its reply, an AskUserQuestion prompt, or a terminal permission prompt) | waves, then loops `waiting`, and shows a bubble |
 | done | jumps; shows a "Done" bubble if the task took 30 s or more |
 | stopped after a failed step | plays `failed` and shows a bubble |
 
@@ -82,6 +82,8 @@ hooks/
   pet-signal.py          Claude Code hook script
   settings-snippet.json  hook entries for ~/.claude/settings.json
 tests/             unit tests (not shipped with the plugin)
+  test_server.py   plugin tools and JSON-RPC protocol
+  test_hook.py     hook helpers, e.g. finding the closing question
 docs/
   standalone-pet-plan.md  plan for a pet that runs inside Cage without OpenPets
 ```
@@ -92,7 +94,8 @@ Run the tests:
 python3 -m unittest discover -s tests -v
 ```
 
-They point `OPENPETS_CLI` at a fake CLI, so they never touch your real pet.
+None of them touch your real pet. The plugin tests point `OPENPETS_CLI` at a
+fake CLI, and the hook tests only call functions that don't talk to the pet.
 
 How the plugin is built:
 

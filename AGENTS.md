@@ -20,8 +20,8 @@ the files are laid out, and the OpenPets CLI. This file only holds the rules.
   match; a test checks this), then run the tests, copy the folder into
   `~/.local/share/plugin-drafts/openpets-notify/`, run `plugin_validate` and
   run `plugin_submit_draft`.
-- `hooks/` is the source of truth for the pet hooks. After changing it, copy
-  `pet-signal.py` to `~/.claude/hooks/` and keep `~/.claude/settings.json` in
+- `hooks/` is the source of truth for the pet hooks. After changing it, run
+  the tests, copy `pet-signal.py` to `~/.claude/hooks/` and keep `~/.claude/settings.json` in
   line with `settings-snippet.json`. Merge hook entries; never overwrite the
   user's other settings.
 - `mcp__computer__run_command` runs on the user's Mac. It can check the
