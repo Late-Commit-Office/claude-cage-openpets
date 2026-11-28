@@ -1,0 +1,35 @@
+{
+  "name": "openpets-notify",
+  "displayName": "OpenPets Notify",
+  "version": "0.1.1",
+  "description": "Shows task progress bubbles and animations on the OpenPets desktop pet.",
+  "icon": "icon.svg",
+  "target": "local",
+  "platforms": ["darwin"],
+  "permissions": ["commands"],
+  "categories": ["developer", "productivity"],
+  "contributes": {
+    "mcpServers": [
+      {
+        "id": "main",
+        "command": ["python3", "server.py"]
+      }
+    ],
+    "settings": [
+      {
+        "id": "cli-path",
+        "title": "OpenPets CLI path",
+        "description": "Leave empty to auto-detect (~/.local/bin/openpets or the OpenPets app bundle).",
+        "type": "string",
+        "env": "OPENPETS_CLI"
+      },
+      {
+        "id": "socket-path",
+        "title": "OpenPets socket path",
+        "description": "Leave empty to use the OpenPets default.",
+        "type": "string",
+        "env": "OPENPETS_SOCKET"
+      }
+    ]
+  }
+}
