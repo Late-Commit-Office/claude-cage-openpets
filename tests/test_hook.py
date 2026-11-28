@@ -66,3 +66,32 @@ class CleanTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BubbleArgsTests(unittest.TestCase):
+    def test_bubble_has_app_button(self):
+        args = hook.bubble_args({"thread": "T"}, "Done", "done", "", 60)
+        self.assertEqual(args["url"], hook.APP_URL)
+        self.assertEqual(args["button_label"], hook.APP_BUTTON)
+        self.assertEqual(args["thread_id"], "T")
+        self.assertNotIn("text", args)
+
+    def test_falls_back_without_button_on_old_plugin(self):
+        sent = []
+
+        def fake_call(tool, args):
+            sent.append(dict(args))
+            if "url" in args:
+                return {"isError": True}
+            return {"structuredContent": {"thread_id": "NEW"}}
+
+        state = {}
+        original = hook.call
+        hook.call = fake_call
+        try:
+            hook.bubble(state, "Done", "done", "x", 60)
+        finally:
+            hook.call = original
+        self.assertEqual(len(sent), 2)
+        self.assertNotIn("url", sent[1])
+        self.assertEqual(state["thread"], "NEW")

@@ -89,6 +89,15 @@ class NotifyTests(FakeCliCase):
                             ("--button", "Open"), ("--ttl", "60")]:
             self.assertEqual(args[args.index(flag) + 1], value)
 
+    def test_app_links_accepted(self):
+        for url in ["file:///Applications/Cage.app", "file:///Applications/My%20App.app/",
+                    "opencode://", "vscode://file/x"]:
+            with self.subTest(url=url):
+                r = self.call("pet_notify", {"title": "t", "status": "done", "url": url})
+                self.assertFalse(r.get("isError"))
+                args = self.calls()[-1]
+                self.assertEqual(args[args.index("--url") + 1], url)
+
     def test_button_ignored_without_url(self):
         self.call("pet_notify", {"title": "t", "status": "message", "button_label": "Open"})
         self.assertNotIn("--button", self.calls()[0])
@@ -105,7 +114,10 @@ class NotifyTests(FakeCliCase):
             ({"title": "t"}, "'status' is required"),
             ({"title": "t", "status": "bogus"}, "status must be one of"),
             ({"title": "t", "status": "done", "thread_id": "nope"}, "thread_id must be a UUID"),
-            ({"title": "t", "status": "done", "url": "file:///etc/passwd"}, "url must start with"),
+            ({"title": "t", "status": "done", "url": "file:///etc/passwd"}, "url must be"),
+            ({"title": "t", "status": "done", "url": "file:///Applications/../etc/x.app"}, "url must be"),
+            ({"title": "t", "status": "done", "url": "javascript:alert(1)"}, "url must be"),
+            ({"title": "t", "status": "done", "url": "example.com"}, "url must be"),
         ]
         for args, msg in cases:
             with self.subTest(args=args):

@@ -1,7 +1,7 @@
 {
   "name": "openpets-notify",
   "displayName": "OpenPets Notify",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Shows task progress bubbles and animations on the OpenPets desktop pet.",
   "icon": "icon.svg",
   "target": "local",

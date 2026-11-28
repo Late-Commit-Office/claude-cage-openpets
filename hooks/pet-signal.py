@@ -31,6 +31,11 @@ QUESTION_TTL = 600     # bubble for a pending question
 DONE_TTL = 1800        # 'done' / 'failed' bubble, in case the user is away
 DONE_BUBBLE_MIN = 30   # seconds of work before a 'done' bubble is worth showing
 REFRESH_EVERY = 10     # re-send the current loop after this many seconds (user may have dragged the pet)
+# Every bubble gets a button that brings the app running Claude to the front (alterhq/openpets#1).
+# The app has no URL scheme of its own, so it's a file:// link to the app bundle on the Mac.
+# PET_APP_URL="" turns the button off.
+APP_URL = os.environ.get("PET_APP_URL", "file:///Applications/Cage.app")
+APP_BUTTON = os.environ.get("PET_APP_BUTTON", "Open Cage")
 
 
 # ---------- OpenPets via the computer MCP endpoint ----------
@@ -137,13 +142,26 @@ def clean(text, limit):
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def bubble(state, title, status, text, ttl):
+def bubble_args(state, title, status, text, ttl):
     args = {"title": title, "status": status, "ttl_seconds": ttl}
     if text:
         args["text"] = text
+    if APP_URL:
+        args["url"] = APP_URL
+        if APP_BUTTON:
+            args["button_label"] = APP_BUTTON
     if state.get("thread"):
         args["thread_id"] = state["thread"]
+    return args
+
+
+def bubble(state, title, status, text, ttl):
+    args = bubble_args(state, title, status, text, ttl)
     result = call("pet_notify", args)
+    if result.get("isError") and "url" in args:  # older plugin: only http(s) links allowed
+        args.pop("url")
+        args.pop("button_label", None)
+        result = call("pet_notify", args)
     thread = (result.get("structuredContent") or {}).get("thread_id")
     if not thread:
         m = re.search(r"[0-9A-Fa-f]{8}-[0-9A-Fa-f-]{27}", json.dumps(result))

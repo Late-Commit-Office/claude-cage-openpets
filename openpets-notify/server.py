@@ -2,12 +2,14 @@
 """MCP server that forwards notifications to the local OpenPets desktop pet via its CLI."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import urllib.parse
 import uuid
 
-VERSION = "0.1.1"
+VERSION = "0.1.2"
 
 STATUSES = ["running", "review", "done", "failed", "waiting", "message"]
 ANIMATIONS = [
@@ -35,7 +37,14 @@ TOOLS = [
                     "type": "string",
                     "description": "thread_id returned by an earlier pet_notify call, to update that bubble.",
                 },
-                "url": {"type": "string", "description": "Optional link opened from the bubble's button."},
+                "url": {
+                    "type": "string",
+                    "description": (
+                        "Optional link opened from the bubble's button: a web link, an app link "
+                        "(e.g. opencode://), or file:///Applications/Name.app to bring that app "
+                        "to the front."
+                    ),
+                },
                 "button_label": {"type": "string", "description": "Optional label for the link button."},
                 "ttl_seconds": {
                     "type": "integer", "minimum": 1, "maximum": 86400,
@@ -146,6 +155,24 @@ def valid_uuid(value):
         raise ToolError("thread_id must be a UUID returned by pet_notify.")
 
 
+URL_HELP = ("url must be an http(s):// link, an app link such as opencode://, "
+            "or file:///Applications/Name.app to bring that app to the front")
+
+
+def valid_url(url):
+    """Web links, app URL schemes (myapp://...), or a file:// link to an .app bundle.
+    Other file:// links and scheme-less values like javascript: are refused."""
+    m = re.match(r"([A-Za-z][A-Za-z0-9+.-]*)://", url)
+    if not m or any(c.isspace() for c in url):
+        raise ToolError(URL_HELP)
+    scheme = m.group(1).lower()
+    if scheme == "file":
+        path = urllib.parse.unquote(urllib.parse.urlparse(url).path).rstrip("/")
+        if not path.endswith(".app") or "/../" in path + "/":
+            raise ToolError(URL_HELP)
+    return url
+
+
 def tool_notify(args):
     title = req_str(args, "title", 200)
     status = req_str(args, "status")
@@ -157,9 +184,7 @@ def tool_notify(args):
     if isinstance(args.get("text"), str) and args["text"].strip():
         cli += ["--text", args["text"].strip()[:1000]]
     if isinstance(args.get("url"), str) and args["url"].strip():
-        url = args["url"].strip()
-        if not url.startswith(("http://", "https://")):
-            raise ToolError("url must start with http:// or https://")
+        url = valid_url(args["url"].strip())
         cli += ["--url", url]
         if isinstance(args.get("button_label"), str) and args["button_label"].strip():
             cli += ["--button", args["button_label"].strip()[:40]]

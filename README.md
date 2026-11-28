@@ -13,7 +13,7 @@ macOS only, because OpenPets runs only on macOS.
 
 | Tool | What it does |
 |---|---|
-| `pet_notify` | Show or update a status bubble (`running`, `review`, `done`, `failed`, `waiting`, `message`). Reuse the returned `thread_id` to update the same bubble. Optional link button and `ttl_seconds`. |
+| `pet_notify` | Show or update a status bubble (`running`, `review`, `done`, `failed`, `waiting`, `message`). Reuse the returned `thread_id` to update the same bubble. Optional button (a web link, an app link like `opencode://`, or `file:///Applications/X.app` to bring that app to the front) and `ttl_seconds`. |
 | `pet_clear` | Remove a bubble by `thread_id`. |
 | `pet_animate` | Play an animation once or in a loop: `idle`, `running`, `running-right`, `running-left`, `waving`, `jumping`, `failed`, `waiting`, `review`. |
 | `pet_stop_animation` | End the current animation. |
@@ -29,7 +29,13 @@ macOS only, because OpenPets runs only on macOS.
 | done | jumps; shows a "Done" bubble if the task took 30 s or more |
 | stopped after a failed step | plays `failed` and shows a bubble |
 
-Bubbles only appear when you need to look. If you drag the pet somewhere else,
+Bubbles only appear when you need to look. Each one has an **Open Cage**
+button that brings Cage to the front (a `file:///Applications/Cage.app` link,
+since Cage has no URL scheme; see
+[alterhq/openpets#1](https://github.com/alterhq/openpets/issues/1)). Set
+`PET_APP_URL` (and `PET_APP_BUTTON`) in the `env` block of
+`~/.claude/settings.json` to point it elsewhere, or `PET_APP_URL=""` to turn it
+off. If you drag the pet somewhere else,
 it goes back to its animation at the next tool call.
 
 ## Setting it up
@@ -118,7 +124,9 @@ To release a new version:
 These were checked against a real install:
 
 - `openpets notify --title T --status S [--text X] [--thread UUID] [--url U --button B] [--ttl S]`
-  prints the thread UUID. Without `--thread` it makes a new one. It accepts any
+  prints the thread UUID. `--url` also takes app links (`opencode://`) and
+  `file:///Applications/X.app`, which brings that app to the front. The plugin
+  accepts those, but no other `file://` links. Without `--thread` it makes a new one. It accepts any
   `--status` value, so the plugin checks the status itself.
 - `openpets clear --thread UUID`
 - `openpets animate NAME [--loop|--once] [--ttl S]`, `openpets stop-animation`

@@ -48,7 +48,8 @@ the files are laid out, and the OpenPets CLI. This file only holds the rules.
 
 ## Status
 
-- v0.1.1. It was tested end to end on the real pet on 2026-11-28. The
-  permission prompt hook is new and still being tested.
+- v0.1.2. v0.1.1 was tested end to end on the real pet on 2026-11-28. The bubbles'
+  "Open Cage" button (v0.1.2) was tested on the real pet on 2026-11-28. The
+  permission prompt hook is still being tested.
 - A marketplace PR is optional (the plugin is macOS only). See README →
   Publishing.
