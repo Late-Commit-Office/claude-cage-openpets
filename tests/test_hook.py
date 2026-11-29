@@ -185,5 +185,91 @@ class ProjectNameTests(unittest.TestCase):
         self.assertEqual(hook.bubble_args({}, "Done", "done", "", 60)["title"], "Done")
 
 
+class PetSim(unittest.TestCase):
+    """Runs hook events in-process against a fake pet and a temporary state folder."""
+
+    def setUp(self):
+        self.sent = []
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        for patch in (mock.patch.object(hook, "STATE_DIR", tmp.name),
+                      mock.patch.object(hook, "call", self.fake_call),
+                      mock.patch.object(hook.subprocess, "Popen")):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def fake_call(self, tool, args):
+        self.sent.append((tool, args))
+        if tool == "pet_notify":
+            return {"structuredContent": {"thread_id": "T1"}}
+        return {}
+
+    def event(self, name, tool=None, command=None, **extra):
+        payload = {"session_id": "s1", "hook_event_name": name, **extra}
+        if tool:
+            payload["tool_name"] = tool
+            payload["tool_input"] = {"command": command} if command else {"file_path": "/x"}
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+            hook.main()
+
+    def state(self):
+        return hook.load({"session_id": "s1"})
+
+    def tools(self):
+        return [t for t, _ in self.sent]
+
+    def animations(self):
+        return [a["name"] for t, a in self.sent if t == "pet_animate"]
+
+
+class ParallelToolTests(PetSim):
+    def test_other_tool_finishing_keeps_prompt(self):
+        self.event("UserPromptSubmit")
+        self.event("PreToolUse", "Read")
+        self.event("PreToolUse", "Bash", "rm -rf build")
+        self.event("PermissionRequest", "Bash", "rm -rf build")
+        self.sent.clear()
+        self.event("PostToolUse", "Read")
+        self.assertNotIn("pet_clear", self.tools())
+        self.assertNotIn("running", self.animations())
+        self.assertEqual(self.state()["phase"], "permission")
+        self.event("PostToolUse", "Bash", "rm -rf build")
+        self.assertIn("pet_clear", self.tools())
+        self.assertEqual(self.state()["phase"], "running")
+        self.assertNotIn("pending", self.state())
+
+    def test_parallel_pre_tool_does_not_hide_waiting(self):
+        self.event("PreToolUse", "Bash", "a")
+        self.event("PermissionRequest", "Bash", "a")
+        self.sent.clear()
+        self.event("PreToolUse", "Bash", "b")
+        self.assertEqual(self.sent, [])
+        self.assertEqual(self.state()["phase"], "permission")
+
+    def test_two_prompts_need_two_answers(self):
+        self.event("PermissionRequest", "Bash", "a")
+        self.event("PermissionRequest", "Bash", "b")
+        texts = [a.get("text") for t, a in self.sent if t == "pet_notify"]
+        self.assertEqual(texts[-1], "Bash: b (+1 more)")
+        self.sent.clear()
+        self.event("PostToolUseFailure", "Bash", "a")
+        self.assertNotIn("pet_clear", self.tools())
+        self.event("PostToolUse", "Bash", "b")
+        self.assertIn("pet_clear", self.tools())
+
+    def test_denied_prompt_cleared_by_batch_end(self):
+        self.event("PermissionRequest", "Bash", "a")
+        self.sent.clear()
+        self.event("PostToolBatch", tool_calls=[])
+        self.assertIn("pet_clear", self.tools())
+        self.assertEqual(self.state()["phase"], "running")
+
+    def test_batch_without_prompt_does_nothing(self):
+        self.event("PreToolUse", "Read")
+        self.sent.clear()
+        self.event("PostToolBatch", tool_calls=[])
+        self.assertEqual(self.sent, [])
+
+
 if __name__ == "__main__":
     unittest.main()

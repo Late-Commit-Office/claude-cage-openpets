@@ -77,14 +77,16 @@ loads the new hooks. You can check them with the `/hooks` command.
 - **`pet_ping` fails:** make sure the OpenPets app is open. If the CLI is
   somewhere unusual, set "OpenPets CLI path" in the plugin settings.
 - **The pet doesn't react to Claude:** run `/hooks` and check that
-  `pet-signal.py` is listed for all six events, then restart the session. The
+  `pet-signal.py` is listed for all seven events (those in `hooks/settings-snippet.json`), then restart the session. The
   hook writes errors to stderr and never blocks Claude.
 - **Two Claude sessions at once:** both drive the same pet, so the most recent
   animation wins. Each session keeps its own bubble, titled with its project.
 - **"Needs your OK" stays up after you approve:** the bubble is cleared when
   the approved tool finishes, because Claude Code sends no event at the moment
   you approve. For a long command (a test run, an install) it stays until that
-  command is done.
+  command is done. When Claude runs several tools at once, the bubble stays
+  until every tool that needed your OK has finished; a denied tool counts as
+  done once the whole batch is.
 
 ## Development
 

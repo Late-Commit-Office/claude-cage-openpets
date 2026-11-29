@@ -6,9 +6,11 @@ Registered for these events; the event name comes from the hook payload:
   PreToolUse         first tool of the turn: loop 'running'
                      AskUserQuestion: wave, loop 'waiting', show a bubble
   PermissionRequest  terminal approval dialog: wave, loop 'waiting', show a bubble
-  PostToolUse        after AskUserQuestion or an approval: clear the bubble, back to 'running'
+  PostToolUse        after AskUserQuestion, or the last approved tool: clear the bubble, back to 'running'
                      otherwise re-send 'running' if it is stale (the pet may have been dragged)
-  PostToolUseFailure remember that the last tool failed
+  PostToolUseFailure the same, and remember that the last tool failed
+  PostToolBatch      all tool calls of a batch are done: clear what is left of a permission
+                     bubble (a denied tool gets no PostToolUse)
   Stop               question at the end of the reply: wave, loop 'waiting', show a bubble
                      tools used and the last one failed: 'failed' plus a bubble
                      tools used: jump for a few seconds, plus a 'done' bubble if it took >= 30 s
@@ -21,6 +23,7 @@ through a lock file, so a quick approval can't overtake the prompt's own hook.
 """
 import contextlib
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -293,8 +296,24 @@ def closing_question(text):
 
 def on_prompt(payload, state):
     clear_bubble(state)
+    state.pop("pending", None)
     state.update(phase="review", started=time.time(), tools=0, last_failed=False)
     loop(state, "review")
+
+
+def tool_key(payload):
+    """Identifies a tool call across events. PermissionRequest has no tool_use_id,
+    so it's a hash of the tool name and input."""
+    raw = json.dumps([payload.get("tool_name"), payload.get("tool_input")], sort_keys=True)
+    return hashlib.sha1(raw.encode()).hexdigest()[:16]
+
+
+def prompts_answered(state):
+    """Every permission prompt is answered: clear the bubble, back to 'running'."""
+    state.pop("pending", None)
+    clear_bubble(state)
+    state["phase"] = "running"
+    loop(state, "running")
 
 
 def on_pre_tool(payload, state):
@@ -307,6 +326,8 @@ def on_pre_tool(payload, state):
                           clean(q.get("question"), 160))
         return
     state["tools"] = state.get("tools", 0) + 1
+    if state.get("pending"):
+        return  # a parallel tool; a permission prompt is still open, keep 'waiting'
     if state.get("phase") != "running" or stale(state):
         state["phase"] = "running"
         loop(state, "running")
@@ -317,20 +338,40 @@ def on_permission(payload, state):
     so the dialog is handled as usual."""
     if payload.get("tool_name") == "AskUserQuestion":
         return  # already handled in PreToolUse
+    pending = state.setdefault("pending", [])
+    pending.append(tool_key(payload))
     state["phase"] = "permission"
-    ask_for_attention(payload, state, "Needs your OK", describe_tool(payload))
+    text = describe_tool(payload)
+    if len(pending) > 1:
+        text += f" (+{len(pending) - 1} more)"
+    ask_for_attention(payload, state, "Needs your OK", text)
 
 
 def on_post_tool(payload, state, failed):
-    if payload.get("tool_name") == "AskUserQuestion" or state.get("phase") == "permission":
-        clear_bubble(state)
-        state["phase"] = "running"
-        loop(state, "running")
-        if payload.get("tool_name") == "AskUserQuestion":
-            return
+    """Only the tool a prompt was for ends that prompt. With parallel tool calls,
+    another tool can finish while the prompt is still open."""
+    if payload.get("tool_name") == "AskUserQuestion":
+        if not state.get("pending"):
+            prompts_answered(state)
+        return
     state["last_failed"] = failed
+    pending = state.get("pending")
+    if pending:
+        key = tool_key(payload)
+        if key in pending:
+            pending.remove(key)
+            if not pending:
+                prompts_answered(state)
+        return
     if state.get("phase") == "running" and stale(state):
         loop(state, "running")
+
+
+def on_batch(payload, state):
+    """All tool calls of a batch are done, so their prompts were answered, also the
+    denied ones, which get no PostToolUse."""
+    if state.get("pending") or state.get("phase") == "permission":
+        prompts_answered(state)
 
 
 def on_stop(payload, state):
@@ -340,6 +381,7 @@ def on_stop(payload, state):
     elapsed = time.time() - state.get("started", time.time())
     tools = state.get("tools", 0)
     state["phase"] = "idle"
+    state.pop("pending", None)
     state.pop("seq", None)  # cancel a pending delayed 'waiting'
     if state.get("thread"):  # e.g. a permission bubble left over after a denial
         clear_bubble(state)
@@ -382,6 +424,8 @@ def main():
                 on_post_tool(payload, state, failed=False)
             elif event == "PostToolUseFailure":
                 on_post_tool(payload, state, failed=True)
+            elif event == "PostToolBatch":
+                on_batch(payload, state)
             elif event == "Stop":
                 on_stop(payload, state)
         finally:
