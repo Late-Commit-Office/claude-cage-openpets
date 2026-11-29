@@ -66,6 +66,14 @@ the files are laid out, and the OpenPets CLI. This file only holds the rules.
   isn't `idle`, i.e. Stop never ran. Loops also get `LOOP_TTL` (600 s) as a
   backstop. Whether `idle_prompt` comes after an interrupt isn't documented;
   check it on the real pet.
+- The pet is shared by all sessions. Urgent waits (a permission prompt or
+  AskUserQuestion: Claude is blocked) set `urgent_at` in the session's state,
+  saved before the first call to the pet. While another session's
+  `urgent_at` is under `URGENT_MAX` (600 s) old, a session that isn't urgent
+  itself skips its animations (`handlers.yield_pet`); bubbles are still shown.
+  A question at the end of a reply is not urgent (the user may take their
+  time): it plays `waiting` for `BRIEF` (4 s), like `jumping`, and nothing
+  brings it back later. The user chose this on 2026-11-29.
 - Dragging the pet leaves it idle, and OpenPets doesn't report that. Tool
   events send the current loop again once it's `REFRESH_EVERY` (10 s) old.
 

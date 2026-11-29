@@ -25,8 +25,9 @@ macOS only, because OpenPets runs only on macOS.
 |---|---|
 | thinking | loops `review` |
 | using tools | loops `running` |
-| waiting for you (a question at the end of its reply, an AskUserQuestion prompt, or a terminal permission prompt) | waves, then loops `waiting`, and shows a bubble |
-| done | jumps; shows a "Done" bubble if the task took 30 s or more |
+| blocked on you (a terminal permission prompt or an AskUserQuestion prompt) | waves, then loops `waiting`, and shows a bubble; other sessions leave the pet alone meanwhile |
+| done, with a question at the end of its reply | plays `waiting` for a few seconds and shows a bubble |
+| done | jumps for a few seconds; shows a "Done" bubble if the task took 30 s or more |
 | stopped after a failed step | plays `failed` and shows a bubble |
 
 Bubbles only appear when you need to look. Their title starts with the project
@@ -80,8 +81,11 @@ loads the new hooks. You can check them with the `/hooks` command.
 - **The pet doesn't react to Claude:** run `/hooks` and check that
   `pet-signal.py` is listed for all eight events (those in `hooks/settings-snippet.json`), then restart the session. The
   hook writes errors to stderr and never blocks Claude.
-- **Two Claude sessions at once:** both drive the same pet, so the most recent
-  animation wins. Each session keeps its own bubble, titled with its project.
+- **Two Claude sessions at once:** both drive the same pet. While one is
+  blocked on you (a permission prompt or AskUserQuestion), the others don't
+  change the animation, so the pet keeps waiting until you answer, or for at
+  most 10 minutes. Otherwise the most recent animation wins. Each session keeps
+  its own bubble, titled with its project.
 - **"Needs your OK" stays up after you approve:** the bubble is cleared when
   the approved tool finishes, because Claude Code sends no event at the moment
   you approve. For a long command (a test run, an install) it stays until that

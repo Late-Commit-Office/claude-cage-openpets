@@ -209,12 +209,12 @@ class PetSim(unittest.TestCase):
         payload = {"session_id": "s1", "hook_event_name": name, **extra}
         if tool:
             payload["tool_name"] = tool
-            payload["tool_input"] = {"command": command} if command else {"file_path": "/x"}
+            payload.setdefault("tool_input", {"command": command} if command else {"file_path": "/x"})
         with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
             hook.main()
 
-    def state(self):
-        return store.load({"session_id": "s1"})
+    def state(self, session="s1"):
+        return store.load({"session_id": session})
 
     def tools(self):
         return [t for t, _ in self.sent]
@@ -378,6 +378,86 @@ class BudgetTests(unittest.TestCase):
                       for e in entries for h in e["hooks"])
         self.assertGreater(store.LOCK_WAIT, pet.RUN_BUDGET + 0.5)  # outlasts another run
         self.assertLessEqual(store.LOCK_WAIT + pet.RUN_BUDGET + 2, timeout)  # + startup
+
+
+class SharedPetTests(PetSim):
+    """One pet, several sessions: an urgent wait in one holds the animation."""
+
+    def test_permission_prompt_holds_pet_against_other_session(self):
+        self.event("PermissionRequest", "Bash", "a", session_id="A")
+        self.sent.clear()
+        self.event("UserPromptSubmit", session_id="B")
+        self.event("PreToolUse", "Read", session_id="B")
+        self.event("Stop", session_id="B", last_assistant_message="Done.")
+        self.assertEqual(self.animations(), [])
+        self.assertNotIn("pet_stop_animation", self.tools())
+        self.assertEqual(self.state("B")["phase"], "idle")
+
+    def test_other_session_bubbles_still_shown(self):
+        self.event("PermissionRequest", "Bash", "a", session_id="A")
+        self.event("UserPromptSubmit", session_id="B")
+        self.sent.clear()
+        self.event("PermissionRequest", "Bash", "b", session_id="B")
+        self.assertEqual(self.tools().count("pet_notify"), 1)
+        self.assertIn("waving", self.animations())  # urgent too: it may animate
+
+    def test_ask_user_question_is_urgent(self):
+        self.event("PreToolUse", "AskUserQuestion", session_id="A",
+                   tool_input={"questions": [{"header": "Pick", "question": "A or B?"}]})
+        self.assertIn("urgent_at", self.state("A"))
+        titles = [a["title"] for t, a in self.sent if t == "pet_notify"]
+        self.assertTrue(titles[-1].endswith("Need your input: Pick"))
+        self.sent.clear()
+        self.event("UserPromptSubmit", session_id="B")
+        self.assertEqual(self.animations(), [])
+
+    def test_pet_free_again_after_answer(self):
+        self.event("PermissionRequest", "Bash", "a", session_id="A")
+        self.event("PostToolUse", "Bash", "a", session_id="A")
+        self.assertNotIn("urgent_at", self.state("A"))
+        self.sent.clear()
+        self.event("UserPromptSubmit", session_id="B")
+        self.assertEqual(self.animations(), ["review"])
+
+    def test_old_urgent_wait_ignored(self):
+        self.event("PermissionRequest", "Bash", "a", session_id="A")
+        state = self.state("A")
+        state["urgent_at"] -= store.URGENT_MAX + 1
+        store.save({"session_id": "A"}, state)
+        self.sent.clear()
+        self.event("UserPromptSubmit", session_id="B")
+        self.assertEqual(self.animations(), ["review"])
+
+    def test_urgent_marked_before_talking_to_pet(self):
+        seen = {}
+        fake = self.fake_call
+
+        def call(tool, args):
+            seen.setdefault(tool, store.load({"session_id": "A"}).get("urgent_at"))
+            return fake(tool, args)
+
+        with mock.patch.object(pet, "call", call):
+            self.event("PermissionRequest", "Bash", "a", session_id="A")
+        self.assertIsNotNone(seen["pet_notify"])
+
+
+class ClosingQuestionAnimationTests(PetSim):
+    def test_brief_waiting_no_loop_no_delayed_step(self):
+        self.event("UserPromptSubmit")
+        self.sent.clear()
+        with mock.patch.object(pet, "later") as later:
+            self.event("Stop", last_assistant_message="Should I commit it?")
+        later.assert_not_called()
+        anims = [a for t, a in self.sent if t == "pet_animate"]
+        self.assertEqual(anims, [{"name": "waiting", "mode": "loop", "ttl_seconds": 4}])
+        self.assertNotIn("urgent_at", self.state())
+        self.assertIn("pet_notify", self.tools())
+
+    def test_does_not_hold_other_sessions(self):
+        self.event("Stop", session_id="A", last_assistant_message="Should I commit it?")
+        self.sent.clear()
+        self.event("UserPromptSubmit", session_id="B")
+        self.assertEqual(self.animations(), ["review"])
 
 
 if __name__ == "__main__":
