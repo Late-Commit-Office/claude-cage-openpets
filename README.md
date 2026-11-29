@@ -63,7 +63,8 @@ Clone this repo inside Cage, start Claude Code in the repo folder, and paste:
 >    submit it as a draft.
 > 3. Once I've enabled it, call `pet_ping`, then show one test bubble with
 >    `ttl_seconds` and clear it.
-> 4. Install the pet hooks: copy `hooks/pet-signal.py` to `~/.claude/hooks/`
+> 4. Install the pet hooks: copy `hooks/pet-signal.py` and the
+>    `hooks/pet_signal/` folder to `~/.claude/hooks/`
 >    and merge `hooks/settings-snippet.json` into `~/.claude/settings.json`,
 >    keeping any hooks I already have. Then tell me to restart the session.
 
@@ -103,12 +104,18 @@ openpets-notify/   the plugin (copied into the Cage drafts folder)
   server.py        MCP server: Python 3 standard library, JSON-RPC over stdio
   icon.svg
 hooks/
-  pet-signal.py          Claude Code hook script
+  pet-signal.py          the script Claude Code runs: reads the event, runs its handler
+  pet_signal/            the hook's modules
+    handlers.py          what each event does (the event table is at the top)
+    pet.py               calls to the pet, loops and delayed animation steps
+    bubbles.py           bubble text, project name in the title, Open Cage button
+    reply.py             finding a question at the end of Claude's reply
+    store.py             per-session state file and its lock
   settings-snippet.json  hook entries for ~/.claude/settings.json
 tests/             unit tests (not shipped with the plugin)
   test_server.py   plugin tools and JSON-RPC protocol
   test_hook.py     hook helpers (e.g. finding the closing question) and
-                   overlapping hook runs
+                   event sequences: overlapping runs, parallel tools, Esc
 docs/
   standalone-pet-plan.md  plan for a pet that runs inside Cage without OpenPets
 ```

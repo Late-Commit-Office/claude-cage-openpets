@@ -1,4 +1,5 @@
-"""Unit tests for hooks/pet-signal.py (pure functions only; no pet, no network).
+"""Tests for the pet hook (hooks/pet-signal.py and hooks/pet_signal/). No pet, no
+network: calls to the pet go to a fake and state goes to a temporary folder.
 
 Run from the repo root:  python3 -m unittest discover -s tests -v
 """
@@ -14,14 +15,16 @@ from pathlib import Path
 from unittest import mock
 
 HOOK = Path(__file__).resolve().parent.parent / "hooks" / "pet-signal.py"
-spec = importlib.util.spec_from_file_location("pet_signal", HOOK)
+spec = importlib.util.spec_from_file_location("pet_signal_entry", HOOK)
 hook = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(hook)
+spec.loader.exec_module(hook)  # also puts hooks/ on sys.path
+
+from pet_signal import bubbles, pet, reply, store  # noqa: E402
 
 
 class ClosingQuestionTests(unittest.TestCase):
     def q(self, text):
-        return hook.closing_question(text)
+        return reply.closing_question(text)
 
     def test_file_name_before_question_mark(self):
         self.assertEqual(self.q("Should I add the setup section to `README.md`?"),
@@ -64,18 +67,18 @@ class ClosingQuestionTests(unittest.TestCase):
 
 class CleanTests(unittest.TestCase):
     def test_bubble_text_keeps_file_name(self):
-        q = hook.closing_question("Should I add the setup section to `README.md`?")
-        self.assertEqual(hook.clean(q, 160), "Should I add the setup section to README.md?")
+        q = reply.closing_question("Should I add the setup section to `README.md`?")
+        self.assertEqual(bubbles.clean(q, 160), "Should I add the setup section to README.md?")
 
     def test_truncates_with_ellipsis(self):
-        self.assertEqual(hook.clean("abcdefghij", 5), "abcd…")
+        self.assertEqual(bubbles.clean("abcdefghij", 5), "abcd…")
 
 
 class BubbleArgsTests(unittest.TestCase):
     def test_bubble_has_app_button(self):
-        args = hook.bubble_args({"thread": "T"}, "Done", "done", "", 60)
-        self.assertEqual(args["url"], hook.APP_URL)
-        self.assertEqual(args["button_label"], hook.APP_BUTTON)
+        args = bubbles.bubble_args({"thread": "T"}, "Done", "done", "", 60)
+        self.assertEqual(args["url"], bubbles.APP_URL)
+        self.assertEqual(args["button_label"], bubbles.APP_BUTTON)
         self.assertEqual(args["thread_id"], "T")
         self.assertNotIn("text", args)
 
@@ -89,12 +92,12 @@ class BubbleArgsTests(unittest.TestCase):
             return {"structuredContent": {"thread_id": "NEW"}}
 
         state = {}
-        original = hook.call
-        hook.call = fake_call
+        original = pet.call
+        pet.call = fake_call
         try:
-            hook.bubble(state, "Done", "done", "x", 60)
+            bubbles.bubble(state, "Done", "done", "x", 60)
         finally:
-            hook.call = original
+            pet.call = original
         self.assertEqual(len(sent), 2)
         self.assertNotIn("url", sent[1])
         self.assertEqual(state["thread"], "NEW")
@@ -121,9 +124,9 @@ class OverlappingHooksTests(unittest.TestCase):
             return {}
 
         with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(hook, "STATE_DIR", tmp), \
-                mock.patch.object(hook, "call", fake_call), \
-                mock.patch.object(hook.subprocess, "Popen"):
+                mock.patch.object(store, "STATE_DIR", tmp), \
+                mock.patch.object(pet, "call", fake_call), \
+                mock.patch.object(pet.subprocess, "Popen"):
             base = {"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": "ls"}}
             self.run_hook({**base, "hook_event_name": "PreToolUse"})
             prompt = threading.Thread(target=self.run_hook,
@@ -132,7 +135,7 @@ class OverlappingHooksTests(unittest.TestCase):
             notify_started.wait(2)
             self.run_hook({**base, "hook_event_name": "PostToolUse"})
             prompt.join()
-            state = hook.load({"session_id": "s1"})
+            state = store.load({"session_id": "s1"})
 
         self.assertEqual(state["phase"], "running")
         self.assertNotIn("thread", state)
@@ -158,31 +161,31 @@ class ProjectNameTests(unittest.TestCase):
     def test_repo_root_from_subfolder(self):
         self.make("my-app", ".git")
         sub = self.make("my-app", "src", "lib")
-        self.assertEqual(hook.project_name({"cwd": sub}), "my-app")
+        self.assertEqual(bubbles.project_name({"cwd": sub}), "my-app")
 
     def test_worktree_git_file(self):
         root = self.make("wt")
         open(os.path.join(root, ".git"), "w").close()
-        self.assertEqual(hook.project_name({"cwd": root}), "wt")
+        self.assertEqual(bubbles.project_name({"cwd": root}), "wt")
 
     def test_no_repo_uses_cwd(self):
         folder = self.make("notes")
-        self.assertEqual(hook.project_name({"cwd": folder}), "notes")
+        self.assertEqual(bubbles.project_name({"cwd": folder}), "notes")
 
     def test_override_and_off(self):
         os.environ["PET_PROJECT_NAME"] = "Website"
-        self.assertEqual(hook.project_name({"cwd": self.tmp.name}), "Website")
+        self.assertEqual(bubbles.project_name({"cwd": self.tmp.name}), "Website")
         os.environ["PET_PROJECT_NAME"] = ""
-        self.assertEqual(hook.project_name({"cwd": self.tmp.name}), "")
+        self.assertEqual(bubbles.project_name({"cwd": self.tmp.name}), "")
 
     def test_long_name_truncated(self):
         folder = self.make("x" * 50)
-        self.assertEqual(len(hook.project_name({"cwd": folder})), hook.PROJECT_MAX)
+        self.assertEqual(len(bubbles.project_name({"cwd": folder})), bubbles.PROJECT_MAX)
 
     def test_title_prefixed(self):
-        self.assertEqual(hook.bubble_args({}, "Done", "done", "", 60, "my-app")["title"],
+        self.assertEqual(bubbles.bubble_args({}, "Done", "done", "", 60, "my-app")["title"],
                          "my-app · Done")
-        self.assertEqual(hook.bubble_args({}, "Done", "done", "", 60)["title"], "Done")
+        self.assertEqual(bubbles.bubble_args({}, "Done", "done", "", 60)["title"], "Done")
 
 
 class PetSim(unittest.TestCase):
@@ -192,9 +195,9 @@ class PetSim(unittest.TestCase):
         self.sent = []
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        for patch in (mock.patch.object(hook, "STATE_DIR", tmp.name),
-                      mock.patch.object(hook, "call", self.fake_call),
-                      mock.patch.object(hook.subprocess, "Popen")):
+        for patch in (mock.patch.object(store, "STATE_DIR", tmp.name),
+                      mock.patch.object(pet, "call", self.fake_call),
+                      mock.patch.object(pet.subprocess, "Popen")):
             patch.start()
             self.addCleanup(patch.stop)
 
@@ -213,7 +216,7 @@ class PetSim(unittest.TestCase):
             hook.main()
 
     def state(self):
-        return hook.load({"session_id": "s1"})
+        return store.load({"session_id": "s1"})
 
     def tools(self):
         return [t for t, _ in self.sent]
@@ -309,7 +312,7 @@ class InterruptTests(PetSim):
         self.event("PreToolUse", "Read")
         loops = [a for t, a in self.sent if t == "pet_animate" and a["name"] in ("review", "running")]
         self.assertEqual(len(loops), 2)
-        self.assertTrue(all(a.get("ttl_seconds") == hook.LOOP_TTL for a in loops))
+        self.assertTrue(all(a.get("ttl_seconds") == pet.LOOP_TTL for a in loops))
 
 
 if __name__ == "__main__":
