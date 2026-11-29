@@ -5,6 +5,7 @@ Run from the repo root:  python3 -m unittest discover -s tests -v
 import importlib.util
 import io
 import json
+import os
 import tempfile
 import threading
 import time
@@ -138,6 +139,50 @@ class OverlappingHooksTests(unittest.TestCase):
         self.assertNotIn("seq", state)  # the delayed 'waiting' loop is cancelled
         self.assertIn("pet_clear", sent)
         self.assertLess(sent.index("pet_notify"), sent.index("pet_clear"))
+
+
+class ProjectNameTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("PET_PROJECT_NAME", None)
+
+    def make(self, *parts):
+        path = os.path.join(self.tmp.name, *parts)
+        os.makedirs(path)
+        return path
+
+    def test_repo_root_from_subfolder(self):
+        self.make("my-app", ".git")
+        sub = self.make("my-app", "src", "lib")
+        self.assertEqual(hook.project_name({"cwd": sub}), "my-app")
+
+    def test_worktree_git_file(self):
+        root = self.make("wt")
+        open(os.path.join(root, ".git"), "w").close()
+        self.assertEqual(hook.project_name({"cwd": root}), "wt")
+
+    def test_no_repo_uses_cwd(self):
+        folder = self.make("notes")
+        self.assertEqual(hook.project_name({"cwd": folder}), "notes")
+
+    def test_override_and_off(self):
+        os.environ["PET_PROJECT_NAME"] = "Website"
+        self.assertEqual(hook.project_name({"cwd": self.tmp.name}), "Website")
+        os.environ["PET_PROJECT_NAME"] = ""
+        self.assertEqual(hook.project_name({"cwd": self.tmp.name}), "")
+
+    def test_long_name_truncated(self):
+        folder = self.make("x" * 50)
+        self.assertEqual(len(hook.project_name({"cwd": folder})), hook.PROJECT_MAX)
+
+    def test_title_prefixed(self):
+        self.assertEqual(hook.bubble_args({}, "Done", "done", "", 60, "my-app")["title"],
+                         "my-app · Done")
+        self.assertEqual(hook.bubble_args({}, "Done", "done", "", 60)["title"], "Done")
 
 
 if __name__ == "__main__":

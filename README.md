@@ -29,7 +29,12 @@ macOS only, because OpenPets runs only on macOS.
 | done | jumps; shows a "Done" bubble if the task took 30 s or more |
 | stopped after a failed step | plays `failed` and shows a bubble |
 
-Bubbles only appear when you need to look. Each one has an **Open Cage**
+Bubbles only appear when you need to look. Their title starts with the project
+name, e.g. "my-app · Needs your OK", so sessions in different projects can be
+told apart. The name is the folder that holds `.git` above Claude's working
+folder (or the working folder itself outside a repo). Set `PET_PROJECT_NAME`
+in the `env` block of a project's `.claude/settings.json` to pick another
+name, or `PET_PROJECT_NAME=""` to leave titles unprefixed. Each bubble has an **Open Cage**
 button that brings Cage to the front (a `file:///Applications/Cage.app` link,
 since Cage has no URL scheme; see
 [alterhq/openpets#1](https://github.com/alterhq/openpets/issues/1)). Set
@@ -75,7 +80,7 @@ loads the new hooks. You can check them with the `/hooks` command.
   `pet-signal.py` is listed for all six events, then restart the session. The
   hook writes errors to stderr and never blocks Claude.
 - **Two Claude sessions at once:** both drive the same pet, so the most recent
-  event wins.
+  animation wins. Each session keeps its own bubble, titled with its project.
 - **"Needs your OK" stays up after you approve:** the bubble is cleared when
   the approved tool finishes, because Claude Code sends no event at the moment
   you approve. For a long command (a test run, an install) it stays until that

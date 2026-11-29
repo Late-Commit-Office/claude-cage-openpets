@@ -57,6 +57,7 @@ the files are laid out, and the OpenPets CLI. This file only holds the rules.
   "Open Cage" button (v0.1.2) was tested on the real pet on 2026-11-28. The
   permission prompt hook is still being tested. On 2026-11-29 it was fixed so
   that a quick approval no longer leaves the "Needs your OK" bubble and the
-  `waiting` loop up (overlapping hook runs; see Hook constraints).
+  `waiting` loop up (overlapping hook runs; see Hook constraints). Bubble
+  titles start with the project name (2026-11-29, not yet seen on the real pet).
 - A marketplace PR is optional (the plugin is macOS only). See README →
   Publishing.

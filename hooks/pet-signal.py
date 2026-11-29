@@ -34,7 +34,8 @@ QUESTION_TTL = 600     # bubble for a pending question
 DONE_TTL = 1800        # 'done' / 'failed' bubble, in case the user is away
 DONE_BUBBLE_MIN = 30   # seconds of work before a 'done' bubble is worth showing
 REFRESH_EVERY = 10     # re-send the current loop after this many seconds (user may have dragged the pet)
-LOCK_WAIT = 10         # max seconds to wait for another hook run of the same session
+PROJECT_MAX = 30       # longest project name shown in a bubble title
+LOCK_WAIT = 10        # max seconds to wait for another hook run of the same session
 # Every bubble gets a button that brings the app running Claude to the front (alterhq/openpets#1).
 # The app has no URL scheme of its own, so it's a file:// link to the app bundle on the Mac.
 # PET_APP_URL="" turns the button off.
@@ -172,7 +173,30 @@ def clean(text, limit):
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
-def bubble_args(state, title, status, text, ttl):
+def project_name(payload):
+    """Name of the project Claude works in, so bubbles from several sessions can be
+    told apart: the folder holding .git above the session's cwd, else the cwd itself.
+    PET_PROJECT_NAME overrides it; PET_PROJECT_NAME="" leaves titles unprefixed."""
+    override = os.environ.get("PET_PROJECT_NAME")
+    if override is not None:
+        return clean(override, PROJECT_MAX)
+    cwd = payload.get("cwd") or os.getcwd()
+    path = os.path.abspath(cwd)
+    while True:
+        if os.path.exists(os.path.join(path, ".git")):
+            break
+        parent = os.path.dirname(path)
+        if parent == path:  # no repo: use the cwd
+            path = os.path.abspath(cwd)
+            break
+        path = parent
+    name = os.path.basename(path.rstrip("/"))
+    return clean(name, PROJECT_MAX) if path != os.path.expanduser("~") else ""
+
+
+def bubble_args(state, title, status, text, ttl, project=""):
+    if project:
+        title = f"{project} · {title}"
     args = {"title": title, "status": status, "ttl_seconds": ttl}
     if text:
         args["text"] = text
@@ -185,8 +209,8 @@ def bubble_args(state, title, status, text, ttl):
     return args
 
 
-def bubble(state, title, status, text, ttl):
-    args = bubble_args(state, title, status, text, ttl)
+def bubble(state, title, status, text, ttl, project=""):
+    args = bubble_args(state, title, status, text, ttl, project)
     result = call("pet_notify", args)
     if result.get("isError") and "url" in args:  # older plugin: only http(s) links allowed
         args.pop("url")
@@ -207,7 +231,7 @@ def clear_bubble(state):
 
 
 def ask_for_attention(payload, state, title, text):
-    bubble(state, title, "waiting", text, QUESTION_TTL)
+    bubble(state, title, "waiting", text, QUESTION_TTL, project_name(payload))
     animate("waving", "loop", 3)
     later(payload, state, (3, "waiting", "loop", QUESTION_TTL))
 
@@ -322,13 +346,14 @@ def on_stop(payload, state):
     if question:
         ask_for_attention(payload, state,"Waiting for you", clean(question, 160))
     elif tools and state.get("last_failed"):
-        bubble(state, "Something went wrong", "failed", "The last step failed. Take a look.", DONE_TTL)
+        bubble(state, "Something went wrong", "failed", "The last step failed. Take a look.", DONE_TTL,
+               project_name(payload))
         animate("failed", "loop", 4)
     elif tools:
         if elapsed >= DONE_BUBBLE_MIN:
             minutes = int(elapsed // 60)
             took = f"Finished after {minutes} min" if minutes else f"Finished after {int(elapsed)} s"
-            bubble(state, "Done", "done", took, DONE_TTL)
+            bubble(state, "Done", "done", took, DONE_TTL, project_name(payload))
         animate("jumping", "loop", 4)
     else:
         call("pet_stop_animation", {})
