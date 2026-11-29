@@ -30,19 +30,38 @@ macOS only, because OpenPets runs only on macOS.
 | done | jumps for a few seconds; shows a "Done" bubble if the task took 30 s or more |
 | stopped after a failed step | plays `failed` and shows a bubble |
 
-Bubbles only appear when you need to look. Their title starts with the project
-name, e.g. "my-app · Needs your OK", so sessions in different projects can be
-told apart. The name is the folder that holds `.git` above Claude's working
-folder (or the working folder itself outside a repo). Set `PET_PROJECT_NAME`
-in the `env` block of a project's `.claude/settings.json` to pick another
-name, or `PET_PROJECT_NAME=""` to leave titles unprefixed. Each bubble has an **Open Cage**
-button that brings Cage to the front (a `file:///Applications/Cage.app` link,
-since Cage has no URL scheme; see
+Bubbles only appear when you need to look. If you drag the pet somewhere
+else, it goes back to its animation at the next tool call.
+
+**Bubble titles** start with the project name, e.g. "my-app · Needs your OK",
+so sessions in different projects can be told apart. The name is the folder
+that holds `.git` above Claude's working folder (or the working folder itself
+outside a repo). Set `PET_PROJECT_NAME` in the `env` block of a project's
+`.claude/settings.json` to pick another name, or `PET_PROJECT_NAME=""` to
+leave titles unprefixed.
+
+**Open Cage button.** Each bubble has a button that brings Cage to the front
+(a `file:///Applications/Cage.app` link, since Cage has no URL scheme; see
 [alterhq/openpets#1](https://github.com/alterhq/openpets/issues/1)). Set
 `PET_APP_URL` (and `PET_APP_BUTTON`) in the `env` block of
 `~/.claude/settings.json` to point it elsewhere, or `PET_APP_URL=""` to turn it
-off. If you drag the pet somewhere else,
-it goes back to its animation at the next tool call.
+off.
+
+**How long things last.** A bubble goes away when its time is up, or as soon
+as you send that session a new message. These are the current choices; they
+are constants in `hooks/pet_signal/` and could become settings later.
+
+| What | How long | Constant |
+|---|---|---|
+| "Needs your OK" and AskUserQuestion bubbles, and their `waiting` loop | 10 min | `QUESTION_TTL` in `handlers.py` |
+| "Done", "Something went wrong" and closing-question bubbles | 30 min | `DONE_TTL` in `handlers.py` |
+| `jumping`, `failed` and the closing question's `waiting` | 4 s | `BRIEF` in `handlers.py` |
+| "Done" bubble shown only if the task took at least | 30 s | `DONE_BUBBLE_MIN` in `handlers.py` |
+| `review` / `running` end on their own if no event re-sends them | 10 min | `LOOP_TTL` in `pet.py` |
+| another session's urgent wait holds the pet for at most | 10 min | `URGENT_MAX` in `store.py` |
+
+The urgent bubbles are shorter because they're for a decision you can make
+right away; the others report finished work you may come back to later.
 
 ## Setting it up
 
@@ -79,13 +98,16 @@ loads the new hooks. You can check them with the `/hooks` command.
 - **`pet_ping` fails:** make sure the OpenPets app is open. If the CLI is
   somewhere unusual, set "OpenPets CLI path" in the plugin settings.
 - **The pet doesn't react to Claude:** run `/hooks` and check that
-  `pet-signal.py` is listed for all eight events (those in `hooks/settings-snippet.json`), then restart the session. The
-  hook writes errors to stderr and never blocks Claude.
+  `pet-signal.py` is listed for all eight events in
+  `hooks/settings-snippet.json`, then restart the session. The hook writes
+  errors to stderr and never blocks Claude. If the pet takes more than 3 s to
+  answer, the hook gives up on it for that event.
 - **Two Claude sessions at once:** both drive the same pet. While one is
   blocked on you (a permission prompt or AskUserQuestion), the others don't
   change the animation, so the pet keeps waiting until you answer, or for at
-  most 10 minutes. Otherwise the most recent animation wins. Each session keeps
-  its own bubble, titled with its project.
+  most 10 minutes. A question at the end of a reply doesn't hold the pet.
+  Otherwise the most recent animation wins. Each session keeps its own bubble,
+  titled with its project.
 - **"Needs your OK" stays up after you approve:** the bubble is cleared when
   the approved tool finishes, because Claude Code sends no event at the moment
   you approve. For a long command (a test run, an install) it stays until that
@@ -119,7 +141,8 @@ hooks/
 tests/             unit tests (not shipped with the plugin)
   test_server.py   plugin tools and JSON-RPC protocol
   test_hook.py     hook helpers (e.g. finding the closing question) and
-                   event sequences: overlapping runs, parallel tools, Esc
+                   event sequences: overlapping runs, parallel tools, Esc,
+                   sessions sharing the pet, time limits
 docs/
   standalone-pet-plan.md  plan for a pet that runs inside Cage without OpenPets
 ```
@@ -130,7 +153,11 @@ Run the tests:
 python3 -m unittest discover -s tests -v
 ```
 
-None of them touch your real pet. The plugin tests point `OPENPETS_CLI` at a
+The hook keeps one state file per Claude session in `~/.claude/hooks/state/`
+(`pet-<session>.json`, plus a `.lock` file). Nothing deletes them yet; they're
+small, and you can delete them while no Claude session is running.
+
+None of the tests touch your real pet. The plugin tests point `OPENPETS_CLI` at a
 fake CLI, and the hook tests replace the calls to the pet with a fake and keep
 their state in a temporary folder.
 

@@ -62,7 +62,7 @@ Three parts, all inside the Cage environment:
    It polls `pet_get_state` about once a second while visible (paused on
    `ui/visibilityChanged: false`), plays the matching animation, and draws
    bubbles. All timing, like "wave for 3 s, then loop waiting", lives here.
-3. **Hook script** (a new `pet-signal.py` backend). Instead of calling MCP
+3. **Hook script** (a new backend for `hooks/pet_signal/pet.py`). Instead of calling MCP
    tools over HTTP with the token from `~/.claude.json`, it just writes the
    session's state file. No network, no auth, much faster, and it can't hang.
 
@@ -91,8 +91,11 @@ One file per Claude session (as the hooks do today), e.g.
 - Bubbles come from `pet_notify` or the hooks, keep `thread_id` so they update
   in place, and expire by `ttl_seconds`.
 - **Several sessions:** the server merges them and shows the most urgent
-  one: waiting > failed > running > review > done > idle. With OpenPets,
-  two sessions currently overwrite each other. This fixes that.
+  one: urgent wait (permission prompt, AskUserQuestion) > failed > running >
+  review > done > idle. A question at the end of a reply isn't urgent: it
+  plays `waiting` briefly, like `done`. With OpenPets the hooks already hold
+  the pet during an urgent wait by reading each other's state files, but
+  otherwise the last session to animate wins. This makes it general.
 - Stale sessions (no update for e.g. 30 min, or whose process has exited) are
   dropped, so a crashed session doesn't leave the pet stuck on "running".
 
@@ -105,7 +108,7 @@ One file per Claude session (as the hooks do today), e.g.
 | Dragging the pet replaces its loop; the hook re-sends every 10 s | The host moves the overlay; the view keeps its animation |
 | Needs the OpenPets app and CLI on the Mac; macOS only | Works wherever Cage runs |
 | `local` target: each call goes to the Mac | `workspace` target: runs next to the session |
-| Sessions overwrite each other | The most urgent session wins |
+| Sessions overwrite each other, except that an urgent wait holds the pet | The most urgent session wins |
 
 ## What gets worse (the main trade-off)
 
@@ -170,7 +173,7 @@ replacing it, unless Cage adds native overlay windows.
 2. **Pet view:** sprites, animations, bubbles, resizing, theme.
 3. **Server:** state files, the model tools (same API as openpets-notify),
    merging sessions, tests.
-4. **Hooks:** a state-file backend for `pet-signal.py`, with OpenPets output
+4. **Hooks:** a state-file backend for `hooks/pet_signal/`, with OpenPets output
    optional; update `hooks/settings-snippet.json`.
 5. **Polish:** settings, a second character, README section, version 0.1.0
    draft.
