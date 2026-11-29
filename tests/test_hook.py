@@ -3,8 +3,14 @@
 Run from the repo root:  python3 -m unittest discover -s tests -v
 """
 import importlib.util
+import io
+import json
+import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HOOK = Path(__file__).resolve().parent.parent / "hooks" / "pet-signal.py"
 spec = importlib.util.spec_from_file_location("pet_signal", HOOK)
@@ -64,10 +70,6 @@ class CleanTests(unittest.TestCase):
         self.assertEqual(hook.clean("abcdefghij", 5), "abcd…")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class BubbleArgsTests(unittest.TestCase):
     def test_bubble_has_app_button(self):
         args = hook.bubble_args({"thread": "T"}, "Done", "done", "", 60)
@@ -95,3 +97,48 @@ class BubbleArgsTests(unittest.TestCase):
         self.assertEqual(len(sent), 2)
         self.assertNotIn("url", sent[1])
         self.assertEqual(state["thread"], "NEW")
+
+
+class OverlappingHooksTests(unittest.TestCase):
+    """The user answers a permission prompt while the PermissionRequest hook is still
+    talking to the pet. The PostToolUse hook must wait for it, then clear the bubble."""
+
+    def run_hook(self, payload):
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+            hook.main()
+
+    def test_quick_approval_clears_permission_bubble(self):
+        sent = []
+        notify_started = threading.Event()
+
+        def fake_call(tool, args):
+            sent.append(tool)
+            if tool == "pet_notify":
+                notify_started.set()
+                time.sleep(0.3)  # slow pet: the user approves meanwhile
+                return {"structuredContent": {"thread_id": "T1"}}
+            return {}
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(hook, "STATE_DIR", tmp), \
+                mock.patch.object(hook, "call", fake_call), \
+                mock.patch.object(hook.subprocess, "Popen"):
+            base = {"session_id": "s1", "tool_name": "Bash", "tool_input": {"command": "ls"}}
+            self.run_hook({**base, "hook_event_name": "PreToolUse"})
+            prompt = threading.Thread(target=self.run_hook,
+                                      args=({**base, "hook_event_name": "PermissionRequest"},))
+            prompt.start()
+            notify_started.wait(2)
+            self.run_hook({**base, "hook_event_name": "PostToolUse"})
+            prompt.join()
+            state = hook.load({"session_id": "s1"})
+
+        self.assertEqual(state["phase"], "running")
+        self.assertNotIn("thread", state)
+        self.assertNotIn("seq", state)  # the delayed 'waiting' loop is cancelled
+        self.assertIn("pet_clear", sent)
+        self.assertLess(sent.index("pet_notify"), sent.index("pet_clear"))
+
+
+if __name__ == "__main__":
+    unittest.main()

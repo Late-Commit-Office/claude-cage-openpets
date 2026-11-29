@@ -16,8 +16,11 @@ Registered for these events; the event name comes from the hook payload:
 
 Bubbles appear only when the user's attention is needed. It calls the openpets-notify
 plugin's tools through the Cage 'computer' MCP endpoint in ~/.claude.json. It never
-fails the hook and prints nothing on stdout.
+fails the hook and prints nothing on stdout. Runs of one session take turns
+through a lock file, so a quick approval can't overtake the prompt's own hook.
 """
+import contextlib
+import fcntl
 import json
 import os
 import re
@@ -31,6 +34,7 @@ QUESTION_TTL = 600     # bubble for a pending question
 DONE_TTL = 1800        # 'done' / 'failed' bubble, in case the user is away
 DONE_BUBBLE_MIN = 30   # seconds of work before a 'done' bubble is worth showing
 REFRESH_EVERY = 10     # re-send the current loop after this many seconds (user may have dragged the pet)
+LOCK_WAIT = 10         # max seconds to wait for another hook run of the same session
 # Every bubble gets a button that brings the app running Claude to the front (alterhq/openpets#1).
 # The app has no URL scheme of its own, so it's a file:// link to the app bundle on the Mac.
 # PET_APP_URL="" turns the button off.
@@ -104,12 +108,14 @@ def run_sequence(job):
     for delay, name, mode, ttl in job["steps"]:
         if delay:
             time.sleep(delay)
-        if not still_current(job):
-            return
-        if name == "__stop__":
-            call("pet_stop_animation", {})
-        else:
-            animate(name, mode, ttl)
+        # Hold the lock so a hook can't change the pet between the check and the step.
+        with locked(job["state"]):
+            if not still_current(job):
+                return
+            if name == "__stop__":
+                call("pet_stop_animation", {})
+            else:
+                animate(name, mode, ttl)
 
 
 # ---------- per-session state ----------
@@ -117,6 +123,30 @@ def run_sequence(job):
 def state_path(payload):
     sid = re.sub(r"[^A-Za-z0-9_-]", "", str(payload.get("session_id") or "default"))[:80]
     return os.path.join(STATE_DIR, f"pet-{sid}.json")
+
+
+@contextlib.contextmanager
+def locked(path):
+    """Run one hook at a time per session. Hooks can overlap: the user may answer a
+    permission prompt while the PermissionRequest hook is still talking to the pet,
+    and the PostToolUse hook would then read the state from before the prompt and
+    leave the 'Needs your OK' bubble up. Gives up waiting after LOCK_WAIT seconds."""
+    os.makedirs(STATE_DIR, exist_ok=True)
+    with open(path + ".lock", "a") as f:
+        deadline = time.time() + LOCK_WAIT
+        while True:
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.time() >= deadline:
+                    break  # run unlocked rather than block Claude
+                time.sleep(0.05)
+        try:
+            yield
+        finally:
+            with contextlib.suppress(OSError):
+                fcntl.flock(f, fcntl.LOCK_UN)
 
 
 def load(payload):
@@ -313,24 +343,25 @@ def main():
     except ValueError:
         payload = {}
     event = payload.get("hook_event_name") or (sys.argv[1] if len(sys.argv) > 1 else "")
-    state = load(payload)
-    before = json.dumps(state, sort_keys=True)
-    try:
-        if event == "UserPromptSubmit":
-            on_prompt(payload, state)
-        elif event == "PreToolUse":
-            on_pre_tool(payload, state)
-        elif event == "PermissionRequest":
-            on_permission(payload, state)
-        elif event == "PostToolUse":
-            on_post_tool(payload, state, failed=False)
-        elif event == "PostToolUseFailure":
-            on_post_tool(payload, state, failed=True)
-        elif event == "Stop":
-            on_stop(payload, state)
-    finally:
-        if json.dumps(state, sort_keys=True) != before:
-            save(payload, state)
+    with locked(state_path(payload)):
+        state = load(payload)
+        before = json.dumps(state, sort_keys=True)
+        try:
+            if event == "UserPromptSubmit":
+                on_prompt(payload, state)
+            elif event == "PreToolUse":
+                on_pre_tool(payload, state)
+            elif event == "PermissionRequest":
+                on_permission(payload, state)
+            elif event == "PostToolUse":
+                on_post_tool(payload, state, failed=False)
+            elif event == "PostToolUseFailure":
+                on_post_tool(payload, state, failed=True)
+            elif event == "Stop":
+                on_stop(payload, state)
+        finally:
+            if json.dumps(state, sort_keys=True) != before:
+                save(payload, state)
 
 
 if __name__ == "__main__":

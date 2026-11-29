@@ -76,6 +76,10 @@ loads the new hooks. You can check them with the `/hooks` command.
   hook writes errors to stderr and never blocks Claude.
 - **Two Claude sessions at once:** both drive the same pet, so the most recent
   event wins.
+- **"Needs your OK" stays up after you approve:** the bubble is cleared when
+  the approved tool finishes, because Claude Code sends no event at the moment
+  you approve. For a long command (a test run, an install) it stays until that
+  command is done.
 
 ## Development
 
@@ -89,7 +93,8 @@ hooks/
   settings-snippet.json  hook entries for ~/.claude/settings.json
 tests/             unit tests (not shipped with the plugin)
   test_server.py   plugin tools and JSON-RPC protocol
-  test_hook.py     hook helpers, e.g. finding the closing question
+  test_hook.py     hook helpers (e.g. finding the closing question) and
+                   overlapping hook runs
 docs/
   standalone-pet-plan.md  plan for a pet that runs inside Cage without OpenPets
 ```
@@ -101,7 +106,8 @@ python3 -m unittest discover -s tests -v
 ```
 
 None of them touch your real pet. The plugin tests point `OPENPETS_CLI` at a
-fake CLI, and the hook tests only call functions that don't talk to the pet.
+fake CLI, and the hook tests replace the calls to the pet with a fake and keep
+their state in a temporary folder.
 
 How the plugin is built:
 

@@ -43,6 +43,11 @@ the files are laid out, and the OpenPets CLI. This file only holds the rules.
 - No long-running background process. The user turned this down. Detached
   processes are only for short delayed steps, and those are cancelled with the
   `seq` token in the state file.
+- Hook runs of one session can overlap (the user can approve a permission
+  prompt while the PermissionRequest hook is still talking to the pet). Each
+  run, and each delayed step, holds the session's lock file
+  (`~/.claude/hooks/state/pet-<session>.json.lock`) while it reads, acts and
+  saves. The wait is capped at `LOCK_WAIT` (10 s), then the hook runs anyway.
 - Dragging the pet leaves it idle, and OpenPets doesn't report that. Tool
   events send the current loop again once it's `REFRESH_EVERY` (10 s) old.
 
@@ -50,6 +55,8 @@ the files are laid out, and the OpenPets CLI. This file only holds the rules.
 
 - v0.1.2. v0.1.1 was tested end to end on the real pet on 2026-11-28. The bubbles'
   "Open Cage" button (v0.1.2) was tested on the real pet on 2026-11-28. The
-  permission prompt hook is still being tested.
+  permission prompt hook is still being tested. On 2026-11-29 it was fixed so
+  that a quick approval no longer leaves the "Needs your OK" bubble and the
+  `waiting` loop up (overlapping hook runs; see Hook constraints).
 - A marketplace PR is optional (the plugin is macOS only). See README →
   Publishing.
