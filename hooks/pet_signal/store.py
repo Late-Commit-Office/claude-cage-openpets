@@ -7,7 +7,10 @@ import re
 import time
 
 STATE_DIR = os.path.expanduser("~/.claude/hooks/state")
-LOCK_WAIT = 10  # max seconds to wait for another hook run of the same session
+# Max seconds to wait for another hook run of the same session. Longer than a run
+# holds the lock (pet.RUN_BUDGET plus a little), so runs keep their order; and
+# LOCK_WAIT + RUN_BUDGET + Python startup stays under the 15 s hook timeout.
+LOCK_WAIT = 7
 
 
 def state_path(payload):

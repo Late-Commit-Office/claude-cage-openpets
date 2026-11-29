@@ -3,7 +3,7 @@ import json
 import os
 import re
 
-from . import pet
+from . import pet, store
 
 PROJECT_MAX = 30  # longest project name shown in a bubble title
 # Every bubble gets a button that brings the app running Claude to the front (alterhq/openpets#1).
@@ -68,9 +68,10 @@ def bubble_args(state, title, status, text, ttl, project=""):
     return args
 
 
-def bubble(state, title, status, text, ttl, project=""):
-    """Show or update the session's bubble and remember its thread."""
-    args = bubble_args(state, title, status, text, ttl, project)
+def bubble(payload, state, title, status, text, ttl):
+    """Show or update the session's bubble, titled with the project. Its thread is
+    saved at once: if the run is killed later, the bubble can still be cleared."""
+    args = bubble_args(state, title, status, text, ttl, project_name(payload))
     result = pet.call("pet_notify", args)
     if result.get("isError") and "url" in args:  # older plugin: only http(s) links allowed
         args.pop("url")
@@ -82,6 +83,7 @@ def bubble(state, title, status, text, ttl, project=""):
         thread = m.group(0) if m else None
     if thread:
         state["thread"] = thread
+        store.save(payload, state)
 
 
 def clear_bubble(state):

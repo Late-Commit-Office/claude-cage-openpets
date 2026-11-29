@@ -48,7 +48,14 @@ the files are laid out, and the OpenPets CLI. This file only holds the rules.
   prompt while the PermissionRequest hook is still talking to the pet). Each
   run, and each delayed step, holds the session's lock file
   (`~/.claude/hooks/state/pet-<session>.json.lock`) while it reads, acts and
-  saves. The wait is capped at `LOCK_WAIT` (10 s), then the hook runs anyway.
+  saves. The wait is capped at `LOCK_WAIT` (7 s), then the hook runs anyway.
+- Timing has to fit the 15 s hook timeout, or Claude Code kills the hook before
+  it saves. Each call to the pet gets at most `CALL_TIMEOUT` (3 s), and one run
+  at most `RUN_BUDGET` (6 s) in total; a call that fails or times out ends the
+  run, and the state is still saved. `LOCK_WAIT` is longer than `RUN_BUDGET`
+  so runs keep their order, and `LOCK_WAIT` + `RUN_BUDGET` + startup stays
+  under 15 s (a test checks this against `settings-snippet.json`). A bubble's
+  thread is saved as soon as `pet_notify` returns.
 - Claude runs tools in parallel, so a permission prompt is ended only by its own
   tool. PermissionRequest has no `tool_use_id`; the hook keeps a `pending`
   list of hashes of tool name + input, and PostToolUse/PostToolUseFailure

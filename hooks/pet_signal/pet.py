@@ -9,20 +9,48 @@ import urllib.request
 
 from . import store
 
+CALL_TIMEOUT = 3     # max seconds for one call to the pet
+RUN_BUDGET = 6       # max seconds one hook run spends on the pet (see store.LOCK_WAIT)
 LOOP_TTL = 600       # 'review' / 'running' end by themselves if no event re-sends them (Esc)
 REFRESH_EVERY = 10   # re-send the current loop after this many seconds (user may have dragged the pet)
 ENTRY = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "pet-signal.py")
 
+_deadline = None  # set by start_budget(); None means no overall limit (delayed steps)
+
+
+def start_budget(seconds=RUN_BUDGET):
+    """Limit the time this run spends on the pet, so a slow or stuck pet can't push
+    the hook past Claude Code's timeout, which would kill it before it saves."""
+    global _deadline
+    _deadline = time.monotonic() + seconds
+
+
+def _timeout():
+    timeout = CALL_TIMEOUT
+    if _deadline is not None:
+        timeout = min(timeout, _deadline - time.monotonic())
+    if timeout < 0.2:
+        raise TimeoutError("no time left for the pet in this hook run")
+    return timeout
+
+
+def server():
+    """The computer MCP endpoint: {'url': ..., 'headers': {...}}."""
+    with open(os.path.expanduser("~/.claude.json")) as f:
+        return json.load(f)["mcpServers"]["computer"]
+
 
 def call(tool, arguments):
-    with open(os.path.expanduser("~/.claude.json")) as f:
-        server = json.load(f)["mcpServers"]["computer"]
+    """Call a plugin tool. Raises when the pet is unreachable or slow, which ends
+    the hook run; the state is still saved."""
+    timeout = _timeout()
+    endpoint = server()
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                        "params": {"name": tool, "arguments": arguments}}).encode()
-    req = urllib.request.Request(server["url"], data=body, method="POST", headers={
-        **server.get("headers", {}), "Content-Type": "application/json",
+    req = urllib.request.Request(endpoint["url"], data=body, method="POST", headers={
+        **endpoint.get("headers", {}), "Content-Type": "application/json",
         "Accept": "application/json, text/event-stream"})
-    with urllib.request.urlopen(req, timeout=8) as resp:
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
         raw = resp.read().decode("utf-8", "replace")
     for line in raw.splitlines():  # SSE ("data: {...}") or plain JSON
         line = line[5:].strip() if line.startswith("data:") else line.strip()

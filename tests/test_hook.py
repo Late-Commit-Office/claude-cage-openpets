@@ -92,12 +92,10 @@ class BubbleArgsTests(unittest.TestCase):
             return {"structuredContent": {"thread_id": "NEW"}}
 
         state = {}
-        original = pet.call
-        pet.call = fake_call
-        try:
-            bubbles.bubble(state, "Done", "done", "x", 60)
-        finally:
-            pet.call = original
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(store, "STATE_DIR", tmp), \
+                mock.patch.object(pet, "call", fake_call):
+            bubbles.bubble({"session_id": "s1"}, state, "Done", "done", "x", 60)
         self.assertEqual(len(sent), 2)
         self.assertNotIn("url", sent[1])
         self.assertEqual(state["thread"], "NEW")
@@ -313,6 +311,73 @@ class InterruptTests(PetSim):
         loops = [a for t, a in self.sent if t == "pet_animate" and a["name"] in ("review", "running")]
         self.assertEqual(len(loops), 2)
         self.assertTrue(all(a.get("ttl_seconds") == pet.LOOP_TTL for a in loops))
+
+
+class SlowPetTests(PetSim):
+    def test_bubble_thread_saved_before_the_rest_of_the_run(self):
+        seen = {}
+        fake = self.fake_call
+
+        def call(tool, args):
+            if tool == "pet_animate" and "thread" not in seen:
+                seen["thread"] = store.load({"session_id": "s1"}).get("thread")
+            return fake(tool, args)
+
+        with mock.patch.object(pet, "call", call):
+            self.event("PermissionRequest", "Bash", "a")
+        self.assertEqual(seen["thread"], "T1")
+
+    def test_run_survives_pet_timing_out(self):
+        def call(tool, args):
+            if tool == "pet_animate":
+                raise TimeoutError("slow pet")
+            return self.fake_call(tool, args)
+
+        with mock.patch.object(pet, "call", call):
+            with self.assertRaises(TimeoutError):
+                self.event("PermissionRequest", "Bash", "a")
+        state = self.state()
+        self.assertEqual(state["thread"], "T1")
+        self.assertEqual(len(state["pending"]), 1)
+
+
+class BudgetTests(unittest.TestCase):
+    def setUp(self):
+        self.timeouts = []
+        resp = mock.MagicMock()
+        resp.__enter__.return_value.read.return_value = b'{"result": {}}'
+
+        def urlopen(req, timeout):
+            self.timeouts.append(timeout)
+            return resp
+
+        for patch in (mock.patch.object(pet, "server", return_value={"url": "http://x"}),
+                      mock.patch.object(pet.urllib.request, "urlopen", urlopen),
+                      mock.patch.object(pet, "_deadline", None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_call_timeout_without_budget(self):
+        pet.call("pet_ping", {})
+        self.assertEqual(self.timeouts, [pet.CALL_TIMEOUT])
+
+    def test_budget_shortens_last_call(self):
+        pet.start_budget(1)
+        pet.call("pet_ping", {})
+        self.assertLessEqual(self.timeouts[0], 1)
+
+    def test_spent_budget_skips_the_call(self):
+        pet.start_budget(0)
+        with self.assertRaises(TimeoutError):
+            pet.call("pet_ping", {})
+        self.assertEqual(self.timeouts, [])
+
+    def test_lock_wait_fits_hook_timeout(self):
+        snippet = json.loads((HOOK.parent / "settings-snippet.json").read_text())
+        timeout = min(h["timeout"] for entries in snippet["hooks"].values()
+                      for e in entries for h in e["hooks"])
+        self.assertGreater(store.LOCK_WAIT, pet.RUN_BUDGET + 0.5)  # outlasts another run
+        self.assertLessEqual(store.LOCK_WAIT + pet.RUN_BUDGET + 2, timeout)  # + startup
 
 
 if __name__ == "__main__":

@@ -32,6 +32,7 @@ def main():
     if not handler:
         return
     with store.locked(store.state_path(payload)):
+        pet.start_budget()
         state = store.load(payload)
         before = json.dumps(state, sort_keys=True)
         try:

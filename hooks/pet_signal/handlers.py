@@ -22,7 +22,7 @@ import json
 import time
 
 from . import pet
-from .bubbles import bubble, clean, clear_bubble, describe_tool, project_name
+from .bubbles import bubble, clean, clear_bubble, describe_tool
 from .reply import closing_question, last_reply
 
 QUESTION_TTL = 600     # bubble for a pending question
@@ -33,7 +33,7 @@ DONE_BUBBLE_MIN = 30   # seconds of work before a 'done' bubble is worth showing
 # ---------- helpers ----------
 
 def ask_for_attention(payload, state, title, text):
-    bubble(state, title, "waiting", text, QUESTION_TTL, project_name(payload))
+    bubble(payload, state, title, "waiting", text, QUESTION_TTL)
     pet.animate("waving", "loop", 3)
     pet.later(payload, state, (3, "waiting", "loop", QUESTION_TTL))
 
@@ -141,14 +141,14 @@ def on_stop(payload, state):
     if question:
         ask_for_attention(payload, state, "Waiting for you", clean(question, 160))
     elif tools and state.get("last_failed"):
-        bubble(state, "Something went wrong", "failed", "The last step failed. Take a look.", DONE_TTL,
-               project_name(payload))
+        bubble(payload, state, "Something went wrong", "failed", "The last step failed. Take a look.",
+               DONE_TTL)
         pet.animate("failed", "loop", 4)
     elif tools:
         if elapsed >= DONE_BUBBLE_MIN:
             minutes = int(elapsed // 60)
             took = f"Finished after {minutes} min" if minutes else f"Finished after {int(elapsed)} s"
-            bubble(state, "Done", "done", took, DONE_TTL, project_name(payload))
+            bubble(payload, state, "Done", "done", took, DONE_TTL)
         pet.animate("jumping", "loop", 4)
     else:
         pet.stop_animation()
