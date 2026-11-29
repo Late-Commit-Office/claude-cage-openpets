@@ -201,3 +201,7 @@ optional, since the plugin is macOS only. A PR would need:
   of `extension.json`;
 - a check of whether macOS-only host plugins go in `plugins/` or
   `targets/darwin-*/`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
