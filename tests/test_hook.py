@@ -271,5 +271,46 @@ class ParallelToolTests(PetSim):
         self.assertEqual(self.sent, [])
 
 
+class InterruptTests(PetSim):
+    def test_esc_on_permission_prompt_tidied_by_idle_prompt(self):
+        self.event("UserPromptSubmit")
+        self.event("PermissionRequest", "Bash", "a")
+        self.sent.clear()
+        self.event("Notification", notification_type="idle_prompt")
+        self.assertIn("pet_clear", self.tools())
+        self.assertIn("pet_stop_animation", self.tools())
+        state = self.state()
+        self.assertEqual(state["phase"], "idle")
+        self.assertNotIn("pending", state)
+        self.assertNotIn("seq", state)
+
+    def test_esc_while_working_stops_running(self):
+        self.event("UserPromptSubmit")
+        self.event("PreToolUse", "Read")
+        self.sent.clear()
+        self.event("Notification", notification_type="idle_prompt")
+        self.assertEqual(self.tools(), ["pet_stop_animation"])
+
+    def test_after_normal_stop_question_bubble_stays(self):
+        self.event("UserPromptSubmit")
+        self.event("Stop", last_assistant_message="Should I commit it?")
+        self.sent.clear()
+        self.event("Notification", notification_type="idle_prompt")
+        self.assertEqual(self.sent, [])
+
+    def test_other_notifications_ignored(self):
+        self.event("UserPromptSubmit")
+        self.sent.clear()
+        self.event("Notification", notification_type="permission_prompt")
+        self.assertEqual(self.sent, [])
+
+    def test_loops_have_ttl(self):
+        self.event("UserPromptSubmit")
+        self.event("PreToolUse", "Read")
+        loops = [a for t, a in self.sent if t == "pet_animate" and a["name"] in ("review", "running")]
+        self.assertEqual(len(loops), 2)
+        self.assertTrue(all(a.get("ttl_seconds") == hook.LOOP_TTL for a in loops))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -53,6 +53,11 @@ the files are laid out, and the OpenPets CLI. This file only holds the rules.
   list of hashes of tool name + input, and PostToolUse/PostToolUseFailure
   remove theirs. A denied tool gets neither, so `PostToolBatch` clears what's
   left.
+- Esc (interrupt) fires no hook, not even Stop. The `Notification` hook
+  (matcher `idle_prompt`, ~60 s after Claude stops) tidies up when the phase
+  isn't `idle`, i.e. Stop never ran. Loops also get `LOOP_TTL` (600 s) as a
+  backstop. Whether `idle_prompt` comes after an interrupt isn't documented;
+  check it on the real pet.
 - Dragging the pet leaves it idle, and OpenPets doesn't report that. Tool
   events send the current loop again once it's `REFRESH_EVERY` (10 s) old.
 

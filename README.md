@@ -77,7 +77,7 @@ loads the new hooks. You can check them with the `/hooks` command.
 - **`pet_ping` fails:** make sure the OpenPets app is open. If the CLI is
   somewhere unusual, set "OpenPets CLI path" in the plugin settings.
 - **The pet doesn't react to Claude:** run `/hooks` and check that
-  `pet-signal.py` is listed for all seven events (those in `hooks/settings-snippet.json`), then restart the session. The
+  `pet-signal.py` is listed for all eight events (those in `hooks/settings-snippet.json`), then restart the session. The
   hook writes errors to stderr and never blocks Claude.
 - **Two Claude sessions at once:** both drive the same pet, so the most recent
   animation wins. Each session keeps its own bubble, titled with its project.
@@ -87,6 +87,13 @@ loads the new hooks. You can check them with the `/hooks` command.
   command is done. When Claude runs several tools at once, the bubble stays
   until every tool that needed your OK has finished; a denied tool counts as
   done once the whole batch is.
+- **After pressing Esc the pet keeps waiting or running:** Claude Code runs no
+  hook on an interrupt. About 60 s later its "idle" notification tells the hook
+  that Claude stopped without finishing, and the hook clears the bubble and
+  stops the animation. Typing a new message clears it at once. If that
+  notification doesn't come, `review` and `running` end by themselves after
+  10 minutes, so a single command running longer than that leaves the pet
+  idle.
 
 ## Development
 

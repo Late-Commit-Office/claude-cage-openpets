@@ -76,6 +76,18 @@
           }
         ]
       }
+    ],
+    "Notification": [
+      {
+        "matcher": "idle_prompt",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$HOME/.claude/hooks/pet-signal.py\"",
+            "timeout": 15
+          }
+        ]
+      }
     ]
   }
 }

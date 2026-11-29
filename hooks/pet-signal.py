@@ -15,6 +15,8 @@ Registered for these events; the event name comes from the hook payload:
                      tools used and the last one failed: 'failed' plus a bubble
                      tools used: jump for a few seconds, plus a 'done' bubble if it took >= 30 s
                      no tools: back to idle
+  Notification       idle_prompt (~60 s after Claude stopped) while Stop never ran, i.e. the
+                     user interrupted with Esc: clear the bubble and stop the animation
 
 Bubbles appear only when the user's attention is needed. It calls the openpets-notify
 plugin's tools through the Cage 'computer' MCP endpoint in ~/.claude.json. It never
@@ -34,6 +36,7 @@ import urllib.request
 
 STATE_DIR = os.path.expanduser("~/.claude/hooks/state")
 QUESTION_TTL = 600     # bubble for a pending question
+LOOP_TTL = 600         # 'review' / 'running' end by themselves if no event re-sends them (Esc)
 DONE_TTL = 1800        # 'done' / 'failed' bubble, in case the user is away
 DONE_BUBBLE_MIN = 30   # seconds of work before a 'done' bubble is worth showing
 REFRESH_EVERY = 10     # re-send the current loop after this many seconds (user may have dragged the pet)
@@ -76,8 +79,9 @@ def animate(name, mode="loop", ttl=None):
 
 def loop(state, name):
     """Start a looping animation and remember when, so it can be re-sent.
-    Also cancels any pending delayed sequence (see later())."""
-    animate(name, "loop")
+    Also cancels any pending delayed sequence (see later()). It has a TTL, so it
+    doesn't run forever after an interrupt, which fires no hook."""
+    animate(name, "loop", LOOP_TTL)
     state["animated_at"] = time.time()
     state.pop("seq", None)
 
@@ -401,6 +405,22 @@ def on_stop(payload, state):
         call("pet_stop_animation", {})
 
 
+def on_notification(payload, state):
+    """Claude Code doesn't run Stop when the user interrupts with Esc. idle_prompt
+    comes about 60 s after Claude stopped responding; if Stop didn't run for that,
+    the turn was interrupted, so tidy up what it left. After a normal Stop the phase
+    is 'idle' and a closing question's bubble stays."""
+    if payload.get("notification_type") != "idle_prompt":
+        return
+    if state.get("phase") in (None, "idle"):
+        return
+    state["phase"] = "idle"
+    state.pop("pending", None)
+    state.pop("seq", None)  # cancel a pending delayed 'waiting'
+    clear_bubble(state)
+    call("pet_stop_animation", {})
+
+
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--sequence":
         run_sequence(json.loads(sys.argv[2]))
@@ -426,6 +446,8 @@ def main():
                 on_post_tool(payload, state, failed=True)
             elif event == "PostToolBatch":
                 on_batch(payload, state)
+            elif event == "Notification":
+                on_notification(payload, state)
             elif event == "Stop":
                 on_stop(payload, state)
         finally:
